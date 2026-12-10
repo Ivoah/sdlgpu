@@ -1,0 +1,12 @@
+.bsp/
+.metals/
+.scala-build/
+.vscode/
+.DS_Store
+
+SDL3_shadercross/
+
+pc_build/
+compiledShaders/
+
+sdlgpu

@@ -20,6 +20,7 @@
 
 struct Vertex {
   float x, y, z;
+  Uint8 r, g, b, a;
 };
 
 struct MyAppState {
@@ -112,23 +113,17 @@ SDL_GPUGraphicsPipeline* CreatePipeline(MyAppState* myAppState) {
 
   std::array vertexAttributes {
     SDL_GPUVertexAttribute {
+      .buffer_slot = 0,
+      .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
       .location = 0,
-      .buffer_slot = 0,
-      .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT,
-      .offset = sizeof(float)*0,
-    },
+      .offset = 0
+		},
     SDL_GPUVertexAttribute {
+      .buffer_slot = 0,
+      .format = SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM,
       .location = 1,
-      .buffer_slot = 0,
-      .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT,
-      .offset = sizeof(float)*1,
-    },
-    SDL_GPUVertexAttribute {
-      .location = 2,
-      .buffer_slot = 0,
-      .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT,
-      .offset = sizeof(float)*2,
-    },
+      .offset = sizeof(float) * 3
+    }
   };
 
   std::array colorTargetDescriptions {
@@ -250,9 +245,9 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
   NULL_CHECK(myAppState->pipeline, "Couldn't create graphics pipeline");
 
   std::array vertices {
-    Vertex{-1.0f, -1.0f, 0.0f},
-    Vertex{1.0f, -1.0f, 0.0f},
-    Vertex{0.0f, 1.0f, 0.0f}
+    Vertex{-1.0f, -1.0f, 0.0f, 255, 0, 0, 255},
+    Vertex{1.0f, -1.0f, 0.0f, 0, 255, 0, 255},
+    Vertex{0.0f, 1.0f, 0.0f, 0, 0, 255, 255}
   };
 
   if (!CreateVertexBuffer(myAppState, vertices)) return SDL_APP_FAILURE;

@@ -5,7 +5,7 @@ CPP := c++
 
 EXE := sdlgpu
 
-LIBS := sdl3
+LIBS := sdl3 glm
 
 COMMON_CLFAGS += -MP -MMD
 

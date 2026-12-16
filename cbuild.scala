@@ -9,7 +9,7 @@ import scala.sys.process.*
 import scala.math.Ordering.Implicits.infixOrderingOps
 
 val EXE = "sdlgpu"
-val LIBS = Seq("sdl3")
+val LIBS = Seq("sdl3", "glm")
 
 val SOURCE_DIR = Path.of("src")
 val BUILD_DIR = Path.of("pc_build")
@@ -18,7 +18,7 @@ val SHADERS_DIR = Path.of("shaders")
 val SHADERS_OUT = Path.of("compiledShaders")
 val SHADER_EXTENSIONS = Set("spv", "dxil", "msl")
 
-val CFLAGS = s"pkg-config --cflags ${LIBS.mkString(" ")}".!!.strip.split(" ").toSeq
+val CFLAGS = s"pkg-config --cflags ${LIBS.mkString(" ")}".!!.strip.split(" ").toSeq :+ "-std=c++23"
 val LDFLAGS = s"pkg-config --libs ${LIBS.mkString(" ")}".!!.strip.split(" ").toSeq
 
 def compile(sources: Set[Path], output: String) = {
@@ -29,6 +29,12 @@ def compile(sources: Set[Path], output: String) = {
 
 def link(objects: Set[Path], output: String) = {
   val cmd = Seq(Seq("c++"), objects.map(_.toString), LDFLAGS, Seq("-o", output)).flatten(using $conforms)
+  println(cmd)
+  cmd.!!
+}
+
+def compileShader(source: Path, output: String) = {
+  val cmd = Seq("SDL3_shadercross/bin/shadercross", source.toString, "-o", output)
   println(cmd)
   cmd.!!
 }
@@ -44,17 +50,19 @@ val objects = sources.map(p => BUILD_DIR.resolve(p.getFileName.toString.replaceF
 
 val shaders = Files.list(SHADERS_DIR).filter(_.toString.endsWith(".hlsl")).toScala(Set)
 val compiledShaders = shaders
-  .flatMap(s => SHADER_EXTENSIONS.map(ext => s"${s.getFileName}.$ext"))
+  .flatMap(s => SHADER_EXTENSIONS.map(ext => s.getFileName.toString.replace(".hlsl", s".$ext")))
   .map(SHADERS_OUT.resolve)
 
+val dirFileExt = raw"([^/]+)/([^/]+)\.([^/]+)$$".r
+
 def rules(product: Path): (deps: Set[Path], fn: () => Unit) = product.toString match {
-  case s"$dir/$f.o" =>
+  case dirFileExt(dir, f, "o") =>
     val deps = headerDeps(SOURCE_DIR.resolve(s"$f.cpp"))
     (deps, () => compile(deps.filter(_.toString.endsWith(".cpp")), s"$dir/$f.o"))
+  case dirFileExt(dir, f, ext) if SHADER_EXTENSIONS.contains(ext) =>
+    val src = SHADERS_DIR.resolve(s"$f.hlsl")
+    (Set(src), () => compileShader(src, s"$dir/$f.$ext"))
   case EXE => (objects ++ compiledShaders, () => link(objects, EXE))
-  case s"$dir/$f.$ext" if SHADER_EXTENSIONS.contains(ext) =>
-    val deps = Set(SHADERS_DIR.resolve(f))
-    (deps, () => Seq("SDL3_shadercross/bin/shadercross", deps.head.toString, s"$dir/$f.$ext").!!)
   case _ => (Set(), () => ())
 }
 
@@ -65,7 +73,8 @@ def outdated(product: Path): Boolean = {
 
 def make(product: Path): Unit = {
   if (!Files.exists(product) || outdated(product)) {
-    rules(product).deps.map(make)
+    val rule = rules(product)
+    rule.deps.map(make)
     rules(product).fn()
   }
 }

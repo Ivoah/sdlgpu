@@ -320,6 +320,9 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
 void SDL_AppQuit(void* appstate, SDL_AppResult result) {
   MyAppState* myAppState = static_cast<MyAppState*>(appstate);
 
+  SDL_ReleaseGPUBuffer(myAppState->gpuDevice, myAppState->vertexBuffer);
+  SDL_ReleaseGPUGraphicsPipeline(myAppState->gpuDevice, myAppState->pipeline);
+
   SDL_ReleaseWindowFromGPUDevice(myAppState->gpuDevice, myAppState->window);
   SDL_DestroyGPUDevice(myAppState->gpuDevice);
   SDL_DestroyWindow(myAppState->window);

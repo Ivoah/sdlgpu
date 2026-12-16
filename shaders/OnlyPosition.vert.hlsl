@@ -1,3 +1,7 @@
+cbuffer Uniforms : register(b0, space1) {
+    float4x4 mvp;
+};
+
 struct Input {
 	float3 position : TEXCOORD0;
 	float4 color : TEXCOORD1;
@@ -11,6 +15,6 @@ struct Output {
 Output main(Input input) {
 	Output output;
 	output.color = input.color;
-	output.position = float4(input.position, 1.0f);
+	output.position = mul(mvp, float4(input.position, 1.0));
 	return output;
 }

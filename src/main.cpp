@@ -40,7 +40,6 @@ struct MyAppState {
   Uint32 depthTextureHeight = 0;
   SDL_GPUBuffer* vertexBuffer = nullptr;
   SDL_GPUBuffer* indexBuffer = nullptr;
-  Uint32 numVertices = 0;
   Uint32 numIndices = 0;
 };
 
@@ -82,7 +81,7 @@ SDL_GPUShader* LoadShader(SDL_GPUDevice* device, const std::string& shaderFilena
     return nullptr;
   }
 
-  SDL_GPUShaderCreateInfo shaderInfo = SDL_GPUShaderCreateInfo {
+  SDL_GPUShaderCreateInfo shaderInfo = {
     .code_size = fileSize,
     .code = static_cast<Uint8*>(code),
     .entrypoint = entrypoint,
@@ -182,54 +181,51 @@ SDL_GPUGraphicsPipeline* CreatePipeline(MyAppState* myAppState) {
   return pipeline;
 }
 
-bool CreateVertexBuffer(MyAppState* myAppState, std::span<Vertex> vertices) {
-  myAppState->numVertices = vertices.size();
-  Uint32 verticesSize = myAppState->numVertices*sizeof(Vertex);
-
-  SDL_GPUBufferCreateInfo vertexBufferCreateInfo = SDL_GPUBufferCreateInfo {
-    .usage = SDL_GPU_BUFFERUSAGE_VERTEX,
-    .size = verticesSize
+template <typename T> SDL_GPUBuffer* CreateBuffer(MyAppState* myAppState, std::span<T> items, SDL_GPUBufferUsageFlags usage) {
+  SDL_GPUBufferCreateInfo bufferCreateInfo = {
+    .usage = usage,
+    .size = static_cast<Uint32>(items.size_bytes())
   };
-  myAppState->vertexBuffer = SDL_CreateGPUBuffer(myAppState->gpuDevice, &vertexBufferCreateInfo);
-  if (myAppState->vertexBuffer == nullptr) {
-    SDL_Log("Couldn't create vertex buffer: %s", SDL_GetError());
-    return false;
+  SDL_GPUBuffer* buffer = SDL_CreateGPUBuffer(myAppState->gpuDevice, &bufferCreateInfo);
+  if (buffer == nullptr) {
+    SDL_Log("Couldn't create buffer: %s", SDL_GetError());
+    return nullptr;
   }
 
-  SDL_GPUTransferBufferCreateInfo transferBufferCreateInfo = SDL_GPUTransferBufferCreateInfo {
+  SDL_GPUTransferBufferCreateInfo transferBufferCreateInfo = {
     .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
-    .size = verticesSize
+    .size = static_cast<Uint32>(items.size_bytes())
   };
   SDL_GPUTransferBuffer* transferBuffer = SDL_CreateGPUTransferBuffer(myAppState->gpuDevice, &transferBufferCreateInfo);
   if (transferBuffer == nullptr) {
     SDL_Log("Couldn't create transfer buffer: %s", SDL_GetError());
-    return false;
+    return nullptr;
   }
 
-  Vertex* transferData = static_cast<Vertex*>(SDL_MapGPUTransferBuffer(myAppState->gpuDevice, transferBuffer, false));
+  void* transferData = SDL_MapGPUTransferBuffer(myAppState->gpuDevice, transferBuffer, false);
   if (transferData == nullptr) {
     SDL_Log("Couldn't map transfer buffer: %s", SDL_GetError());
     SDL_ReleaseGPUTransferBuffer(myAppState->gpuDevice, transferBuffer);
-    return false;
+    return nullptr;
   }
-  SDL_memcpy(transferData, vertices.data(), verticesSize);
+  SDL_memcpy(transferData, items.data(), items.size_bytes());
   SDL_UnmapGPUTransferBuffer(myAppState->gpuDevice, transferBuffer);
 
   SDL_GPUCommandBuffer* uploadCommandBuffer = SDL_AcquireGPUCommandBuffer(myAppState->gpuDevice);
   if (uploadCommandBuffer == nullptr) {
     SDL_Log("Couldn't acquire GPU command buffer: %s", SDL_GetError());
-    return false;
+    return nullptr;
   }
 
   SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(uploadCommandBuffer);
-  SDL_GPUTransferBufferLocation bufferLocation = SDL_GPUTransferBufferLocation {
+  SDL_GPUTransferBufferLocation bufferLocation = {
     .transfer_buffer = transferBuffer,
     .offset = 0
   };
-  SDL_GPUBufferRegion bufferRegion = SDL_GPUBufferRegion {
-    .buffer = myAppState->vertexBuffer,
+  SDL_GPUBufferRegion bufferRegion = {
+    .buffer = buffer,
     .offset = 0,
-    .size = verticesSize
+    .size = static_cast<Uint32>(items.size_bytes())
   };
   SDL_UploadToGPUBuffer(copyPass, &bufferLocation, &bufferRegion, false);
   SDL_EndGPUCopyPass(copyPass);
@@ -237,75 +233,12 @@ bool CreateVertexBuffer(MyAppState* myAppState, std::span<Vertex> vertices) {
   if (!SDL_SubmitGPUCommandBuffer(uploadCommandBuffer)) {
     SDL_Log("Couldn't submit GPU command buffer: %s", SDL_GetError());
     SDL_ReleaseGPUTransferBuffer(myAppState->gpuDevice, transferBuffer);
-    return false;
+    return nullptr;
   }
 
   SDL_ReleaseGPUTransferBuffer(myAppState->gpuDevice, transferBuffer);
 
-  return true;
-}
-
-bool CreateIndexBuffer(MyAppState* myAppState, std::span<Uint16> indices) {
-  myAppState->numIndices = indices.size();
-  Uint32 indicesSize = myAppState->numIndices*sizeof(Uint16);
-
-  SDL_GPUBufferCreateInfo indexBufferCreateInfo = SDL_GPUBufferCreateInfo {
-    .usage = SDL_GPU_BUFFERUSAGE_INDEX,
-    .size = indicesSize
-  };
-  myAppState->indexBuffer = SDL_CreateGPUBuffer(myAppState->gpuDevice, &indexBufferCreateInfo);
-  if (myAppState->indexBuffer == nullptr) {
-    SDL_Log("Couldn't create index buffer: %s", SDL_GetError());
-    return false;
-  }
-
-  SDL_GPUTransferBufferCreateInfo transferBufferCreateInfo = SDL_GPUTransferBufferCreateInfo {
-    .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
-    .size = indicesSize
-  };
-  SDL_GPUTransferBuffer* transferBuffer = SDL_CreateGPUTransferBuffer(myAppState->gpuDevice, &transferBufferCreateInfo);
-  if (transferBuffer == nullptr) {
-    SDL_Log("Couldn't create transfer buffer: %s", SDL_GetError());
-    return false;
-  }
-
-  Uint16* transferData = static_cast<Uint16*>(SDL_MapGPUTransferBuffer(myAppState->gpuDevice, transferBuffer, false));
-  if (transferData == nullptr) {
-    SDL_Log("Couldn't map transfer buffer: %s", SDL_GetError());
-    SDL_ReleaseGPUTransferBuffer(myAppState->gpuDevice, transferBuffer);
-    return false;
-  }
-  SDL_memcpy(transferData, indices.data(), indicesSize);
-  SDL_UnmapGPUTransferBuffer(myAppState->gpuDevice, transferBuffer);
-
-  SDL_GPUCommandBuffer* uploadCommandBuffer = SDL_AcquireGPUCommandBuffer(myAppState->gpuDevice);
-  if (uploadCommandBuffer == nullptr) {
-    SDL_Log("Couldn't acquire GPU command buffer: %s", SDL_GetError());
-    return false;
-  }
-
-  SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(uploadCommandBuffer);
-  SDL_GPUTransferBufferLocation bufferLocation = SDL_GPUTransferBufferLocation {
-    .transfer_buffer = transferBuffer,
-    .offset = 0
-  };
-  SDL_GPUBufferRegion bufferRegion = SDL_GPUBufferRegion {
-    .buffer = myAppState->indexBuffer,
-    .offset = 0,
-    .size = indicesSize
-  };
-  SDL_UploadToGPUBuffer(copyPass, &bufferLocation, &bufferRegion, false);
-  SDL_EndGPUCopyPass(copyPass);
-
-  if (!SDL_SubmitGPUCommandBuffer(uploadCommandBuffer)) {
-    SDL_Log("Couldn't submit GPU command buffer: %s", SDL_GetError());
-    SDL_ReleaseGPUTransferBuffer(myAppState->gpuDevice, transferBuffer);
-    return false;
-  }
-
-  SDL_ReleaseGPUTransferBuffer(myAppState->gpuDevice, transferBuffer);
-
-  return true;
+  return buffer;
 }
 
 bool ResizeDepthTexture(MyAppState* myAppState, Uint32 width, Uint32 height) {
@@ -354,18 +287,19 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
   std::random_device rd;  // a seed source for the random number engine
   std::mt19937 gen(rd()); // mersenne_twister_engine seeded with rd()
   std::uniform_int_distribution<> distrib(0, 255);
+  auto rand = [&](){return static_cast<Uint8>(distrib(gen));};
 
   std::array vertices {
     // front face (z = +0.5)
-    Vertex {-0.5f, -0.5f,  0.5f,  static_cast<Uint8>(distrib(gen)), static_cast<Uint8>(distrib(gen)), static_cast<Uint8>(distrib(gen)), 255},  // 0
-    Vertex { 0.5f, -0.5f,  0.5f,  static_cast<Uint8>(distrib(gen)), static_cast<Uint8>(distrib(gen)), static_cast<Uint8>(distrib(gen)), 255},  // 1
-    Vertex { 0.5f,  0.5f,  0.5f,  static_cast<Uint8>(distrib(gen)), static_cast<Uint8>(distrib(gen)), static_cast<Uint8>(distrib(gen)), 255},  // 2
-    Vertex {-0.5f,  0.5f,  0.5f,  static_cast<Uint8>(distrib(gen)), static_cast<Uint8>(distrib(gen)), static_cast<Uint8>(distrib(gen)), 255},  // 3
+    Vertex {-0.5f, -0.5f,  0.5f,  rand(), rand(), rand(), 255},  // 0
+    Vertex { 0.5f, -0.5f,  0.5f,  rand(), rand(), rand(), 255},  // 1
+    Vertex { 0.5f,  0.5f,  0.5f,  rand(), rand(), rand(), 255},  // 2
+    Vertex {-0.5f,  0.5f,  0.5f,  rand(), rand(), rand(), 255},  // 3
     // back face (z = -0.5)
-    Vertex {-0.5f, -0.5f, -0.5f,  static_cast<Uint8>(distrib(gen)), static_cast<Uint8>(distrib(gen)), static_cast<Uint8>(distrib(gen)), 255},  // 4
-    Vertex { 0.5f, -0.5f, -0.5f,  static_cast<Uint8>(distrib(gen)), static_cast<Uint8>(distrib(gen)), static_cast<Uint8>(distrib(gen)), 255},  // 5
-    Vertex { 0.5f,  0.5f, -0.5f,  static_cast<Uint8>(distrib(gen)), static_cast<Uint8>(distrib(gen)), static_cast<Uint8>(distrib(gen)), 255},  // 6
-    Vertex {-0.5f,  0.5f, -0.5f,  static_cast<Uint8>(distrib(gen)), static_cast<Uint8>(distrib(gen)), static_cast<Uint8>(distrib(gen)), 255},  // 7
+    Vertex {-0.5f, -0.5f, -0.5f,  rand(), rand(), rand(), 255},  // 4
+    Vertex { 0.5f, -0.5f, -0.5f,  rand(), rand(), rand(), 255},  // 5
+    Vertex { 0.5f,  0.5f, -0.5f,  rand(), rand(), rand(), 255},  // 6
+    Vertex {-0.5f,  0.5f, -0.5f,  rand(), rand(), rand(), 255},  // 7
   };
 
   std::array<Uint16, 36> indices {
@@ -377,8 +311,11 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
     4, 5, 1,  1, 0, 4,   // bottom
   };
 
-  if (!CreateVertexBuffer(myAppState, vertices)) return SDL_APP_FAILURE;
-  if (!CreateIndexBuffer(myAppState, indices)) return SDL_APP_FAILURE;
+  myAppState->vertexBuffer = CreateBuffer(myAppState, static_cast<std::span<Vertex>>(vertices), SDL_GPU_BUFFERUSAGE_VERTEX);
+  NULL_CHECK(myAppState->vertexBuffer, "Could not create vertex buffer");
+  myAppState->indexBuffer = CreateBuffer(myAppState, static_cast<std::span<Uint16>>(indices), SDL_GPU_BUFFERUSAGE_INDEX);
+  myAppState->numIndices = indices.size();
+  NULL_CHECK(myAppState->vertexBuffer, "Could not create index buffer");
 
 	return SDL_APP_CONTINUE;
 }

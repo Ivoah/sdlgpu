@@ -301,7 +301,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
     Vertex {-0.5f,  0.5f, -0.5f,  rand(), rand(), rand(), 255},  // 7
   };
 
-  std::array<Uint16, 36> indices {
+  std::array<Uint32, 36> indices {
     0, 1, 2,  2, 3, 0,   // front
     5, 4, 7,  7, 6, 5,   // back
     1, 5, 6,  6, 2, 1,   // right
@@ -312,7 +312,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
 
   myAppState->vertexBuffer = CreateBuffer(myAppState, static_cast<std::span<Vertex>>(vertices), SDL_GPU_BUFFERUSAGE_VERTEX);
   NULL_CHECK(myAppState->vertexBuffer, "Could not create vertex buffer");
-  myAppState->indexBuffer = CreateBuffer(myAppState, static_cast<std::span<Uint16>>(indices), SDL_GPU_BUFFERUSAGE_INDEX);
+  myAppState->indexBuffer = CreateBuffer(myAppState, static_cast<std::span<Uint32>>(indices), SDL_GPU_BUFFERUSAGE_INDEX);
   myAppState->numIndices = indices.size();
   NULL_CHECK(myAppState->vertexBuffer, "Could not create index buffer");
 
@@ -357,7 +357,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
 
     SDL_GPUColorTargetInfo colorTargetInfo = {
       .texture = swapchainTexture,
-      .clear_color = SDL_FColor{0.4f, 0.6f, 0.9f, 1.0f},
+      .clear_color = SDL_FColor {0.4f, 0.6f, 0.9f, 1.0f},
       .load_op = SDL_GPU_LOADOP_CLEAR,
       .store_op = SDL_GPU_STOREOP_STORE
     };
@@ -386,7 +386,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
       .buffer = myAppState->indexBuffer,
       .offset = 0
     };
-    SDL_BindGPUIndexBuffer(renderPass, &indexBuffer, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+    SDL_BindGPUIndexBuffer(renderPass, &indexBuffer, SDL_GPU_INDEXELEMENTSIZE_32BIT);
 
     float t = SDL_GetTicks() / 1000.0f;
     glm::mat4 model = glm::rotate(glm::mat4(1.0f), t*0.9f, glm::vec3(0, 1, 0)) * glm::rotate(glm::mat4(1.0f), t*0.6f, glm::vec3(1, 0, 0));

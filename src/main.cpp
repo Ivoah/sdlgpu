@@ -345,7 +345,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
   MyAppState* myAppState = new MyAppState();
   *appstate = myAppState;
 
-  myAppState->window = SDL_CreateWindow("Hello, SDL GPU!", 960, 544, 0);
+  myAppState->window = SDL_CreateWindow("Hello, SDL GPU!", 960, 544, SDL_WINDOW_RESIZABLE);
   NULL_CHECK(myAppState->window, "Couldn't create window");
 
   SDL_GPUShaderFormat formatFlags = SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL | SDL_GPU_SHADERFORMAT_MSL;

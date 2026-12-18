@@ -29,7 +29,7 @@ struct Vertex {
 };
 
 struct MyAppState {
-	SDL_Window* window = nullptr;
+  SDL_Window* window = nullptr;
   SDL_GPUDevice* gpuDevice = nullptr;
   SDL_GPUGraphicsPipeline* pipeline = nullptr;
   SDL_GPUTexture* texture = nullptr;
@@ -86,8 +86,8 @@ SDL_GPUShader* LoadShader(SDL_GPUDevice* device, const std::string& shaderFilena
     .entrypoint = entrypoint,
     .format = format,
     .stage = stage,
-    .num_uniform_buffers = numUniforms,
-    .num_samplers = numSamplers
+    .num_samplers = numSamplers,
+    .num_uniform_buffers = numUniforms
   };
   SDL_GPUShader* shader = SDL_CreateGPUShader(device, &shaderInfo);
 
@@ -126,15 +126,15 @@ SDL_GPUGraphicsPipeline* CreatePipeline(MyAppState* myAppState) {
 
   std::array vertexAttributes {
     SDL_GPUVertexAttribute {
+      .location = 0,
       .buffer_slot = 0,
       .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
-      .location = 0,
       .offset = offsetof(Vertex, x)
-		},
+    },
     SDL_GPUVertexAttribute {
+      .location = 1,
       .buffer_slot = 0,
       .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,
-      .location = 1,
       .offset = offsetof(Vertex, u)
     }
   };
@@ -161,15 +161,15 @@ SDL_GPUGraphicsPipeline* CreatePipeline(MyAppState* myAppState) {
       .front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE
     },
     .depth_stencil_state = {
+      .compare_op = SDL_GPU_COMPAREOP_LESS,
       .enable_depth_test = true,
-      .enable_depth_write = true,
-      .compare_op = SDL_GPU_COMPAREOP_LESS
+      .enable_depth_write = true
     },
     .target_info = {
       .color_target_descriptions = colorTargetDescriptions.data(),
       .num_color_targets = colorTargetDescriptions.size(),
-      .has_depth_stencil_target = true,
-      .depth_stencil_format = SDL_GPU_TEXTUREFORMAT_D16_UNORM
+      .depth_stencil_format = SDL_GPU_TEXTUREFORMAT_D16_UNORM,
+      .has_depth_stencil_target = true
     }
   };
 
@@ -413,26 +413,26 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
   myAppState->sampler = CreateSampler(myAppState);
   NULL_CHECK(myAppState->sampler, "Could not create sampler");
 
-	return SDL_APP_CONTINUE;
+  return SDL_APP_CONTINUE;
 }
 
 // This function runs when a new event (mouse input, keypresses, etc) occurs
 SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
   MyAppState* myAppState = static_cast<MyAppState*>(appstate);
 
-	switch (event->type) {
-	case SDL_EVENT_QUIT:
-		// Quit the application with a success state
-		return SDL_APP_SUCCESS;
+  switch (event->type) {
+  case SDL_EVENT_QUIT:
+    // Quit the application with a success state
+    return SDL_APP_SUCCESS;
   case SDL_EVENT_KEY_DOWN:
     switch (event->key.key) {
       case SDLK_ESCAPE:
         return SDL_APP_SUCCESS;
     }
-	default:
-		// Continue running the application
-		return SDL_APP_CONTINUE;
-	}
+  default:
+    // Continue running the application
+    return SDL_APP_CONTINUE;
+  }
 }
 
 // This function runs once per frame, and is the heart of the application
@@ -506,7 +506,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
 
   SDL_SubmitGPUCommandBuffer(commandBuffer);
 
-	return SDL_APP_CONTINUE;
+  return SDL_APP_CONTINUE;
 }
 
 // This function runs once at shutdown

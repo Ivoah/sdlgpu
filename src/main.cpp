@@ -11,7 +11,6 @@
 #include <filesystem>
 #include <array>
 #include <span>
-#include <random>
 
 #define NULL_CHECK(pointer, message) \
   if ((pointer) == nullptr) { \
@@ -26,14 +25,15 @@
   }
 
 struct Vertex {
-  float x, y, z;
-  Uint8 r, g, b, a;
+  float x, y, z, u, v;
 };
 
 struct MyAppState {
 	SDL_Window* window = nullptr;
   SDL_GPUDevice* gpuDevice = nullptr;
   SDL_GPUGraphicsPipeline* pipeline = nullptr;
+  SDL_GPUTexture* texture = nullptr;
+  SDL_GPUSampler* sampler = nullptr;
   SDL_GPUTexture* depthTexture = nullptr;
   Uint32 depthTextureWidth = 0;
   Uint32 depthTextureHeight = 0;
@@ -42,7 +42,7 @@ struct MyAppState {
   Uint32 numIndices = 0;
 };
 
-SDL_GPUShader* LoadShader(SDL_GPUDevice* device, const std::string& shaderFilename, Uint32 numUniforms) {
+SDL_GPUShader* LoadShader(SDL_GPUDevice* device, const std::string& shaderFilename, Uint32 numUniforms, Uint32 numSamplers) {
   SDL_GPUShaderStage stage;
   if (shaderFilename.contains(".vert")) stage = SDL_GPU_SHADERSTAGE_VERTEX;
   else if (shaderFilename.contains(".frag")) stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
@@ -86,7 +86,8 @@ SDL_GPUShader* LoadShader(SDL_GPUDevice* device, const std::string& shaderFilena
     .entrypoint = entrypoint,
     .format = format,
     .stage = stage,
-    .num_uniform_buffers = numUniforms
+    .num_uniform_buffers = numUniforms,
+    .num_samplers = numSamplers
   };
   SDL_GPUShader* shader = SDL_CreateGPUShader(device, &shaderInfo);
 
@@ -101,13 +102,13 @@ SDL_GPUShader* LoadShader(SDL_GPUDevice* device, const std::string& shaderFilena
 }
 
 SDL_GPUGraphicsPipeline* CreatePipeline(MyAppState* myAppState) {
-  SDL_GPUShader* vertexShader = LoadShader(myAppState->gpuDevice, "OnlyPosition.vert", 1);
+  SDL_GPUShader* vertexShader = LoadShader(myAppState->gpuDevice, "OnlyPosition.vert", 1, 0);
   if (vertexShader == nullptr) {
     SDL_Log("Couldn't create vertex shader!");
     return nullptr;
   }
 
-  SDL_GPUShader* fragmentShader = LoadShader(myAppState->gpuDevice, "SolidColor.frag", 0);
+  SDL_GPUShader* fragmentShader = LoadShader(myAppState->gpuDevice, "SolidColor.frag", 0, 1);
   if (fragmentShader == nullptr) {
     SDL_Log("Couldn't create fragment shader!");
     SDL_ReleaseGPUShader(myAppState->gpuDevice, vertexShader);
@@ -128,13 +129,13 @@ SDL_GPUGraphicsPipeline* CreatePipeline(MyAppState* myAppState) {
       .buffer_slot = 0,
       .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
       .location = 0,
-      .offset = 0
+      .offset = offsetof(Vertex, x)
 		},
     SDL_GPUVertexAttribute {
       .buffer_slot = 0,
-      .format = SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM,
+      .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,
       .location = 1,
-      .offset = sizeof(float) * 3
+      .offset = offsetof(Vertex, u)
     }
   };
 
@@ -240,6 +241,82 @@ template <typename T> SDL_GPUBuffer* CreateBuffer(MyAppState* myAppState, std::s
   return buffer;
 }
 
+SDL_GPUTexture* LoadTexture(MyAppState* myAppState, std::string path) {
+  path = SDL_GetBasePath() + path;
+  SDL_Surface* raw = SDL_LoadPNG(path.c_str());
+  if (raw == nullptr) return nullptr;
+  SDL_Surface* rgba = SDL_ConvertSurface(raw, SDL_PIXELFORMAT_RGBA32);
+  SDL_DestroySurface(raw);
+
+  Uint32 w = rgba->w;
+  Uint32 h = rgba->h;
+
+  SDL_GPUTextureCreateInfo textureCreateInfo = {
+    .type = SDL_GPU_TEXTURETYPE_2D,
+    .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+    .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET,
+    .width = w,
+    .height = h,
+    .layer_count_or_depth = 1,
+    .num_levels = static_cast<Uint32>(SDL_MostSignificantBitIndex32(SDL_max(w, h)) + 1)
+  };
+  SDL_GPUTexture* texture = SDL_CreateGPUTexture(myAppState->gpuDevice, &textureCreateInfo);
+  Uint32 bytes = w * h * 4;
+  SDL_GPUTransferBufferCreateInfo transferBufferCreateInfo = {
+    .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
+    .size = bytes
+  };
+  SDL_GPUTransferBuffer* transferBuffer = SDL_CreateGPUTransferBuffer(myAppState->gpuDevice, &transferBufferCreateInfo);
+
+  void* transferBufferMapped = SDL_MapGPUTransferBuffer(myAppState->gpuDevice, transferBuffer, false);
+  SDL_memcpy(transferBufferMapped, rgba->pixels, bytes);
+  SDL_UnmapGPUTransferBuffer(myAppState->gpuDevice, transferBuffer);
+  SDL_DestroySurface(rgba);
+
+  SDL_GPUCommandBuffer* commandBuffer = SDL_AcquireGPUCommandBuffer(myAppState->gpuDevice);
+  SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(commandBuffer);
+
+  SDL_GPUTextureTransferInfo textureTransferInfo = {
+    .transfer_buffer = transferBuffer,
+    .offset = 0,
+    .pixels_per_row = w,
+    .rows_per_layer = h
+  };
+
+  SDL_GPUTextureRegion textureRegion = {
+    .texture = texture,
+    .mip_level = 0,
+    .w = w,
+    .h = h,
+    .d = 1
+  };
+
+  SDL_UploadToGPUTexture(copyPass, &textureTransferInfo, &textureRegion, false);
+  SDL_EndGPUCopyPass(copyPass);
+
+  SDL_GenerateMipmapsForGPUTexture(commandBuffer, texture);
+
+  SDL_SubmitGPUCommandBuffer(commandBuffer);
+  SDL_ReleaseGPUTransferBuffer(myAppState->gpuDevice, transferBuffer);
+
+  return texture;
+}
+
+SDL_GPUSampler* CreateSampler(MyAppState* myAppState) {
+  SDL_GPUSamplerCreateInfo samplerCreateInfo = {
+    .min_filter = SDL_GPU_FILTER_NEAREST,
+    .mag_filter = SDL_GPU_FILTER_NEAREST,
+    .mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST,
+    .address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_REPEAT,
+    .address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_REPEAT,
+    .address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_REPEAT,
+    .min_lod = 0.0f,
+    .max_lod = 1000.0f
+  };
+
+  return SDL_CreateGPUSampler(myAppState->gpuDevice, &samplerCreateInfo);
+}
+
 bool ResizeDepthTexture(MyAppState* myAppState, Uint32 width, Uint32 height) {
   if (myAppState->depthTexture && myAppState->depthTextureWidth == width && myAppState->depthTextureHeight == height) return true;
   if (myAppState->depthTexture) SDL_ReleaseGPUTexture(myAppState->gpuDevice, myAppState->depthTexture);
@@ -283,38 +360,58 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
   myAppState->pipeline = CreatePipeline(myAppState);
   NULL_CHECK(myAppState->pipeline, "Couldn't create graphics pipeline");
 
-  std::random_device rd;  // a seed source for the random number engine
-  std::mt19937 gen(rd()); // mersenne_twister_engine seeded with rd()
-  std::uniform_int_distribution<> distrib(0, 255);
-  auto rand = [&](){return static_cast<Uint8>(distrib(gen));};
-
-  std::array vertices {
-    // front face (z = +0.5)
-    Vertex {-0.5f, -0.5f,  0.5f,  rand(), rand(), rand(), 255},  // 0
-    Vertex { 0.5f, -0.5f,  0.5f,  rand(), rand(), rand(), 255},  // 1
-    Vertex { 0.5f,  0.5f,  0.5f,  rand(), rand(), rand(), 255},  // 2
-    Vertex {-0.5f,  0.5f,  0.5f,  rand(), rand(), rand(), 255},  // 3
-    // back face (z = -0.5)
-    Vertex {-0.5f, -0.5f, -0.5f,  rand(), rand(), rand(), 255},  // 4
-    Vertex { 0.5f, -0.5f, -0.5f,  rand(), rand(), rand(), 255},  // 5
-    Vertex { 0.5f,  0.5f, -0.5f,  rand(), rand(), rand(), 255},  // 6
-    Vertex {-0.5f,  0.5f, -0.5f,  rand(), rand(), rand(), 255},  // 7
+  std::array vertices = {
+    Vertex {-0.5f, -0.5f,  0.5f,  0.0f, 1.0f},
+    Vertex { 0.5f, -0.5f,  0.5f,  1.0f, 1.0f},
+    Vertex { 0.5f,  0.5f,  0.5f,  1.0f, 0.0f},
+    Vertex {-0.5f,  0.5f,  0.5f,  0.0f, 0.0f},
+    // back (z = -0.5)
+    Vertex { 0.5f, -0.5f, -0.5f,  0.0f, 1.0f},
+    Vertex {-0.5f, -0.5f, -0.5f,  1.0f, 1.0f},
+    Vertex {-0.5f,  0.5f, -0.5f,  1.0f, 0.0f},
+    Vertex { 0.5f,  0.5f, -0.5f,  0.0f, 0.0f},
+    // right (x = +0.5)
+    Vertex { 0.5f, -0.5f,  0.5f,  0.0f, 1.0f},
+    Vertex { 0.5f, -0.5f, -0.5f,  1.0f, 1.0f},
+    Vertex { 0.5f,  0.5f, -0.5f,  1.0f, 0.0f},
+    Vertex { 0.5f,  0.5f,  0.5f,  0.0f, 0.0f},
+    // left (x = -0.5)
+    Vertex {-0.5f, -0.5f, -0.5f,  0.0f, 1.0f},
+    Vertex {-0.5f, -0.5f,  0.5f,  1.0f, 1.0f},
+    Vertex {-0.5f,  0.5f,  0.5f,  1.0f, 0.0f},
+    Vertex {-0.5f,  0.5f, -0.5f,  0.0f, 0.0f},
+    // top (y = +0.5)
+    Vertex {-0.5f,  0.5f,  0.5f,  0.0f, 1.0f},
+    Vertex { 0.5f,  0.5f,  0.5f,  1.0f, 1.0f},
+    Vertex { 0.5f,  0.5f, -0.5f,  1.0f, 0.0f},
+    Vertex {-0.5f,  0.5f, -0.5f,  0.0f, 0.0f},
+    // bottom (y = -0.5)
+    Vertex {-0.5f, -0.5f, -0.5f,  0.0f, 1.0f},
+    Vertex { 0.5f, -0.5f, -0.5f,  1.0f, 1.0f},
+    Vertex { 0.5f, -0.5f,  0.5f,  1.0f, 0.0f},
+    Vertex {-0.5f, -0.5f,  0.5f,  0.0f, 0.0f},
   };
 
-  std::array<Uint32, 36> indices {
-    0, 1, 2,  2, 3, 0,   // front
-    5, 4, 7,  7, 6, 5,   // back
-    1, 5, 6,  6, 2, 1,   // right
-    4, 0, 3,  3, 7, 4,   // left
-    3, 2, 6,  6, 7, 3,   // top
-    4, 5, 1,  1, 0, 4,   // bottom
-  };
+  std::array<Uint32, 36> indices = {};
+  for (int f = 0; f < 6; f++) {
+    indices[f*6 + 0] = f*4 + 0;
+    indices[f*6 + 1] = f*4 + 1;
+    indices[f*6 + 2] = f*4 + 2;
+    indices[f*6 + 3] = f*4 + 2;
+    indices[f*6 + 4] = f*4 + 3;
+    indices[f*6 + 5] = f*4 + 0;
+  }
 
   myAppState->vertexBuffer = CreateBuffer(myAppState, static_cast<std::span<Vertex>>(vertices), SDL_GPU_BUFFERUSAGE_VERTEX);
   NULL_CHECK(myAppState->vertexBuffer, "Could not create vertex buffer");
   myAppState->indexBuffer = CreateBuffer(myAppState, static_cast<std::span<Uint32>>(indices), SDL_GPU_BUFFERUSAGE_INDEX);
   myAppState->numIndices = indices.size();
   NULL_CHECK(myAppState->vertexBuffer, "Could not create index buffer");
+
+  myAppState->texture = LoadTexture(myAppState, "cube.png");
+  NULL_CHECK(myAppState->texture, "Could not load texture");
+  myAppState->sampler = CreateSampler(myAppState);
+  NULL_CHECK(myAppState->sampler, "Could not create sampler");
 
 	return SDL_APP_CONTINUE;
 }
@@ -388,6 +485,12 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     };
     SDL_BindGPUIndexBuffer(renderPass, &indexBuffer, SDL_GPU_INDEXELEMENTSIZE_32BIT);
 
+    SDL_GPUTextureSamplerBinding textureSamplerBinding = {
+      .texture = myAppState->texture,
+      .sampler = myAppState->sampler
+    };
+    SDL_BindGPUFragmentSamplers(renderPass, 0, &textureSamplerBinding, 1);
+
     float t = SDL_GetTicks() / 1000.0f;
     glm::mat4 model = glm::rotate(glm::mat4(1.0f), t*0.9f, glm::vec3(0, 1, 0)) * glm::rotate(glm::mat4(1.0f), t*0.6f, glm::vec3(1, 0, 0));
     glm::mat4 view = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -3.0f));
@@ -410,6 +513,8 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
 void SDL_AppQuit(void* appstate, SDL_AppResult result) {
   MyAppState* myAppState = static_cast<MyAppState*>(appstate);
 
+  SDL_ReleaseGPUTexture(myAppState->gpuDevice, myAppState->texture);
+  SDL_ReleaseGPUSampler(myAppState->gpuDevice, myAppState->sampler);
   SDL_ReleaseGPUTexture(myAppState->gpuDevice, myAppState->depthTexture);
   SDL_ReleaseGPUBuffer(myAppState->gpuDevice, myAppState->vertexBuffer);
   SDL_ReleaseGPUBuffer(myAppState->gpuDevice, myAppState->indexBuffer);

@@ -12,6 +12,9 @@
 #include <array>
 #include <span>
 
+#define TOBJ_ENABLE_FILE_IO
+#include "tiny_obj_c.h"
+
 #define NULL_CHECK(pointer, message) \
   if ((pointer) == nullptr) { \
     SDL_Log("%s: %s", (message), SDL_GetError()); \
@@ -102,13 +105,13 @@ SDL_GPUShader* LoadShader(SDL_GPUDevice* device, const std::string& shaderFilena
 }
 
 SDL_GPUGraphicsPipeline* CreatePipeline(MyAppState* myAppState) {
-  SDL_GPUShader* vertexShader = LoadShader(myAppState->gpuDevice, "OnlyPosition.vert", 1, 0);
+  SDL_GPUShader* vertexShader = LoadShader(myAppState->gpuDevice, "Vertex.vert", 1, 0);
   if (vertexShader == nullptr) {
     SDL_Log("Couldn't create vertex shader!");
     return nullptr;
   }
 
-  SDL_GPUShader* fragmentShader = LoadShader(myAppState->gpuDevice, "SolidColor.frag", 0, 1);
+  SDL_GPUShader* fragmentShader = LoadShader(myAppState->gpuDevice, "Fragment.frag", 0, 1);
   if (fragmentShader == nullptr) {
     SDL_Log("Couldn't create fragment shader!");
     SDL_ReleaseGPUShader(myAppState->gpuDevice, vertexShader);
@@ -360,51 +363,87 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
   myAppState->pipeline = CreatePipeline(myAppState);
   NULL_CHECK(myAppState->pipeline, "Couldn't create graphics pipeline");
 
-  std::array vertices = {
-    Vertex {-0.5f, -0.5f,  0.5f,  0.0f, 1.0f},
-    Vertex { 0.5f, -0.5f,  0.5f,  1.0f, 1.0f},
-    Vertex { 0.5f,  0.5f,  0.5f,  1.0f, 0.0f},
-    Vertex {-0.5f,  0.5f,  0.5f,  0.0f, 0.0f},
-    // back (z = -0.5)
-    Vertex { 0.5f, -0.5f, -0.5f,  0.0f, 1.0f},
-    Vertex {-0.5f, -0.5f, -0.5f,  1.0f, 1.0f},
-    Vertex {-0.5f,  0.5f, -0.5f,  1.0f, 0.0f},
-    Vertex { 0.5f,  0.5f, -0.5f,  0.0f, 0.0f},
-    // right (x = +0.5)
-    Vertex { 0.5f, -0.5f,  0.5f,  0.0f, 1.0f},
-    Vertex { 0.5f, -0.5f, -0.5f,  1.0f, 1.0f},
-    Vertex { 0.5f,  0.5f, -0.5f,  1.0f, 0.0f},
-    Vertex { 0.5f,  0.5f,  0.5f,  0.0f, 0.0f},
-    // left (x = -0.5)
-    Vertex {-0.5f, -0.5f, -0.5f,  0.0f, 1.0f},
-    Vertex {-0.5f, -0.5f,  0.5f,  1.0f, 1.0f},
-    Vertex {-0.5f,  0.5f,  0.5f,  1.0f, 0.0f},
-    Vertex {-0.5f,  0.5f, -0.5f,  0.0f, 0.0f},
-    // top (y = +0.5)
-    Vertex {-0.5f,  0.5f,  0.5f,  0.0f, 1.0f},
-    Vertex { 0.5f,  0.5f,  0.5f,  1.0f, 1.0f},
-    Vertex { 0.5f,  0.5f, -0.5f,  1.0f, 0.0f},
-    Vertex {-0.5f,  0.5f, -0.5f,  0.0f, 0.0f},
-    // bottom (y = -0.5)
-    Vertex {-0.5f, -0.5f, -0.5f,  0.0f, 1.0f},
-    Vertex { 0.5f, -0.5f, -0.5f,  1.0f, 1.0f},
-    Vertex { 0.5f, -0.5f,  0.5f,  1.0f, 0.0f},
-    Vertex {-0.5f, -0.5f,  0.5f,  0.0f, 0.0f},
-  };
+  // std::array vertices = {
+  //   Vertex {-0.5f, -0.5f,  0.5f,  0.0f, 1.0f},
+  //   Vertex { 0.5f, -0.5f,  0.5f,  1.0f, 1.0f},
+  //   Vertex { 0.5f,  0.5f,  0.5f,  1.0f, 0.0f},
+  //   Vertex {-0.5f,  0.5f,  0.5f,  0.0f, 0.0f},
+  //   // back (z = -0.5)
+  //   Vertex { 0.5f, -0.5f, -0.5f,  0.0f, 1.0f},
+  //   Vertex {-0.5f, -0.5f, -0.5f,  1.0f, 1.0f},
+  //   Vertex {-0.5f,  0.5f, -0.5f,  1.0f, 0.0f},
+  //   Vertex { 0.5f,  0.5f, -0.5f,  0.0f, 0.0f},
+  //   // right (x = +0.5)
+  //   Vertex { 0.5f, -0.5f,  0.5f,  0.0f, 1.0f},
+  //   Vertex { 0.5f, -0.5f, -0.5f,  1.0f, 1.0f},
+  //   Vertex { 0.5f,  0.5f, -0.5f,  1.0f, 0.0f},
+  //   Vertex { 0.5f,  0.5f,  0.5f,  0.0f, 0.0f},
+  //   // left (x = -0.5)
+  //   Vertex {-0.5f, -0.5f, -0.5f,  0.0f, 1.0f},
+  //   Vertex {-0.5f, -0.5f,  0.5f,  1.0f, 1.0f},
+  //   Vertex {-0.5f,  0.5f,  0.5f,  1.0f, 0.0f},
+  //   Vertex {-0.5f,  0.5f, -0.5f,  0.0f, 0.0f},
+  //   // top (y = +0.5)
+  //   Vertex {-0.5f,  0.5f,  0.5f,  0.0f, 1.0f},
+  //   Vertex { 0.5f,  0.5f,  0.5f,  1.0f, 1.0f},
+  //   Vertex { 0.5f,  0.5f, -0.5f,  1.0f, 0.0f},
+  //   Vertex {-0.5f,  0.5f, -0.5f,  0.0f, 0.0f},
+  //   // bottom (y = -0.5)
+  //   Vertex {-0.5f, -0.5f, -0.5f,  0.0f, 1.0f},
+  //   Vertex { 0.5f, -0.5f, -0.5f,  1.0f, 1.0f},
+  //   Vertex { 0.5f, -0.5f,  0.5f,  1.0f, 0.0f},
+  //   Vertex {-0.5f, -0.5f,  0.5f,  0.0f, 0.0f},
+  // };
 
-  std::array<Uint32, 36> indices = {};
-  for (int f = 0; f < 6; f++) {
-    indices[f*6 + 0] = f*4 + 0;
-    indices[f*6 + 1] = f*4 + 1;
-    indices[f*6 + 2] = f*4 + 2;
-    indices[f*6 + 3] = f*4 + 2;
-    indices[f*6 + 4] = f*4 + 3;
-    indices[f*6 + 5] = f*4 + 0;
+  // std::array<Uint32, 36> indices = {};
+  // for (int f = 0; f < 6; f++) {
+  //   indices[f*6 + 0] = f*4 + 0;
+  //   indices[f*6 + 1] = f*4 + 1;
+  //   indices[f*6 + 2] = f*4 + 2;
+  //   indices[f*6 + 3] = f*4 + 2;
+  //   indices[f*6 + 4] = f*4 + 3;
+  //   indices[f*6 + 5] = f*4 + 0;
+  // }
+
+  tobj_scene_f scene;
+  tobj_load_config cfg = tobj_default_config();   // triangulate = true
+  tobj_diag diag = {0};
+
+  std::filesystem::path path = std::filesystem::path(SDL_GetBasePath()) / "utah_teapot.obj";
+  size_t fileSize;
+  const Uint8* bytes = static_cast<Uint8*>(SDL_LoadFile(path.c_str(), &fileSize));
+  NULL_CHECK(bytes, "Couldn't load OBJ file from disk");
+
+  if (tobj_load_obj_from_memory_f(&scene, bytes, fileSize, &cfg, &diag) != TOBJ_OK) {
+    if (diag.err) fprintf(stderr, "%s\n", diag.err);
+    return SDL_APP_FAILURE;
   }
 
-  myAppState->vertexBuffer = CreateBuffer(myAppState, static_cast<std::span<Vertex>>(vertices), SDL_GPU_BUFFERUSAGE_VERTEX);
+  std::vector<Vertex> vertices;
+  std::vector<Uint32> indices;
+
+  for (size_t s = 0; s < scene.num_shapes; s++) {
+    const tobj_mesh_f *mesh = &scene.shapes[s].mesh;
+    for (size_t i = 0; i < mesh->num_indices; i++) {
+      tobj_index idx = mesh->indices[i];
+      float x = scene.attrib.vertices.ptr[3 * idx.vertex_index + 0];
+      float y = scene.attrib.vertices.ptr[3 * idx.vertex_index + 1];
+      float z = scene.attrib.vertices.ptr[3 * idx.vertex_index + 2];
+
+      float u = scene.attrib.texcoords.ptr[2 * idx.texcoord_index + 0];
+      float v = scene.attrib.texcoords.ptr[2 * idx.texcoord_index + 1];
+
+      vertices.push_back({x, y, z, u, v});
+      indices.push_back(idx.vertex_index);
+    }
+  }
+
+  tobj_scene_free_f(&scene);
+  tobj_diag_free(&diag, NULL);
+
+  myAppState->vertexBuffer = CreateBuffer(myAppState, std::span(vertices), SDL_GPU_BUFFERUSAGE_VERTEX);
   NULL_CHECK(myAppState->vertexBuffer, "Could not create vertex buffer");
-  myAppState->indexBuffer = CreateBuffer(myAppState, static_cast<std::span<Uint32>>(indices), SDL_GPU_BUFFERUSAGE_INDEX);
+  myAppState->indexBuffer = CreateBuffer(myAppState, std::span(indices), SDL_GPU_BUFFERUSAGE_INDEX);
   myAppState->numIndices = indices.size();
   NULL_CHECK(myAppState->vertexBuffer, "Could not create index buffer");
 

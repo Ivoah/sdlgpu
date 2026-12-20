@@ -1,0 +1,1 @@
+../tinyobjloader/src/tiny_obj_c_pub.inc

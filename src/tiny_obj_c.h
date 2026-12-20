@@ -1,1 +1,0 @@
-../tinyobjloader/src/tiny_obj_c.h

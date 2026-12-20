@@ -1,1 +1,0 @@
-../tinyobjloader/src/tobj_tess.h

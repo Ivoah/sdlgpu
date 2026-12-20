@@ -8,17 +8,19 @@ EXE := sdlgpu
 
 LIBS := sdl3 glm
 
-COMMON_CLFAGS += -MP -MMD
+COMMON_CLFAGS += -MP -MMD -Itinyobjloader/src
 
 CFLAGS += $(COMMON_CLFAGS) $(shell pkg-config --cflags $(LIBS)) -g -fsanitize=address -fno-omit-frame-pointer
 CPPFLAGS += $(COMMON_CLFAGS) $(shell pkg-config --cflags $(LIBS)) -g -fsanitize=address -fno-omit-frame-pointer -std=c++23
 LDFLAGS += $(shell pkg-config --libs $(LIBS)) -g -fsanitize=address -fno-omit-frame-pointer
 
-C_SOURCES := $(wildcard src/*.c)
+C_SOURCES := $(wildcard src/*.c) \
+	tinyobjloader/src/tiny_obj_c.c \
+	tinyobjloader/src/tobj_tess.c
 CPP_SOURCES := $(wildcard src/*.cpp)
 SHADER_SOURCES := $(wildcard shaders/*.hlsl)
 
-OBJS := $(addprefix pc_build/, $(C_SOURCES:src/%.c=%.o)) $(addprefix pc_build/, $(CPP_SOURCES:src/%.cpp=%.o))
+OBJS := $(addprefix pc_build/, $(C_SOURCES:%.c=%.o) $(CPP_SOURCES:%.cpp=%.o))
 SPV_SHADERS := $(addprefix compiledShaders/, $(SHADER_SOURCES:shaders/%.hlsl=%.spv))
 DXIL_SHADERS := $(addprefix compiledShaders/, $(SHADER_SOURCES:shaders/%.hlsl=%.dxil))
 MSL_SHADERS := $(addprefix compiledShaders/, $(SHADER_SOURCES:shaders/%.hlsl=%.msl))
@@ -37,10 +39,12 @@ compiledShaders:
 $(EXE): $(OBJS) $(SPV_SHADERS) $(DXIL_SHADERS) $(MSL_SHADERS)
 	$(CPP) $(OBJS) $(LDFLAGS) -o $@
 
-pc_build/%.o: src/%.c | pc_build
+pc_build/%.o: %.c | pc_build
+	mkdir -p $(dir $@)
 	$(CC) -c $(CFLAGS) -o $@ $<
 
-pc_build/%.o: src/%.cpp | pc_build
+pc_build/%.o: %.cpp | pc_build
+	mkdir -p $(dir $@)
 	$(CPP) -c $(CPPFLAGS) -o $@ $<
 
 compiledShaders/%.spv: shaders/%.hlsl | compiledShaders

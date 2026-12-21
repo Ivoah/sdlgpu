@@ -41,6 +41,7 @@ struct MyAppState {
   Uint32 depthTextureWidth = 0;
   Uint32 depthTextureHeight = 0;
   SDL_GPUBuffer* vertexBuffer = nullptr;
+  Uint32 numVertices = 0;
   SDL_GPUBuffer* indexBuffer = nullptr;
   Uint32 numIndices = 0;
 };
@@ -363,50 +364,8 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
   myAppState->pipeline = CreatePipeline(myAppState);
   NULL_CHECK(myAppState->pipeline, "Couldn't create graphics pipeline");
 
-  // std::array vertices = {
-  //   Vertex {-0.5f, -0.5f,  0.5f,  0.0f, 1.0f},
-  //   Vertex { 0.5f, -0.5f,  0.5f,  1.0f, 1.0f},
-  //   Vertex { 0.5f,  0.5f,  0.5f,  1.0f, 0.0f},
-  //   Vertex {-0.5f,  0.5f,  0.5f,  0.0f, 0.0f},
-  //   // back (z = -0.5)
-  //   Vertex { 0.5f, -0.5f, -0.5f,  0.0f, 1.0f},
-  //   Vertex {-0.5f, -0.5f, -0.5f,  1.0f, 1.0f},
-  //   Vertex {-0.5f,  0.5f, -0.5f,  1.0f, 0.0f},
-  //   Vertex { 0.5f,  0.5f, -0.5f,  0.0f, 0.0f},
-  //   // right (x = +0.5)
-  //   Vertex { 0.5f, -0.5f,  0.5f,  0.0f, 1.0f},
-  //   Vertex { 0.5f, -0.5f, -0.5f,  1.0f, 1.0f},
-  //   Vertex { 0.5f,  0.5f, -0.5f,  1.0f, 0.0f},
-  //   Vertex { 0.5f,  0.5f,  0.5f,  0.0f, 0.0f},
-  //   // left (x = -0.5)
-  //   Vertex {-0.5f, -0.5f, -0.5f,  0.0f, 1.0f},
-  //   Vertex {-0.5f, -0.5f,  0.5f,  1.0f, 1.0f},
-  //   Vertex {-0.5f,  0.5f,  0.5f,  1.0f, 0.0f},
-  //   Vertex {-0.5f,  0.5f, -0.5f,  0.0f, 0.0f},
-  //   // top (y = +0.5)
-  //   Vertex {-0.5f,  0.5f,  0.5f,  0.0f, 1.0f},
-  //   Vertex { 0.5f,  0.5f,  0.5f,  1.0f, 1.0f},
-  //   Vertex { 0.5f,  0.5f, -0.5f,  1.0f, 0.0f},
-  //   Vertex {-0.5f,  0.5f, -0.5f,  0.0f, 0.0f},
-  //   // bottom (y = -0.5)
-  //   Vertex {-0.5f, -0.5f, -0.5f,  0.0f, 1.0f},
-  //   Vertex { 0.5f, -0.5f, -0.5f,  1.0f, 1.0f},
-  //   Vertex { 0.5f, -0.5f,  0.5f,  1.0f, 0.0f},
-  //   Vertex {-0.5f, -0.5f,  0.5f,  0.0f, 0.0f},
-  // };
-
-  // std::array<Uint32, 36> indices = {};
-  // for (int f = 0; f < 6; f++) {
-  //   indices[f*6 + 0] = f*4 + 0;
-  //   indices[f*6 + 1] = f*4 + 1;
-  //   indices[f*6 + 2] = f*4 + 2;
-  //   indices[f*6 + 3] = f*4 + 2;
-  //   indices[f*6 + 4] = f*4 + 3;
-  //   indices[f*6 + 5] = f*4 + 0;
-  // }
-
   tobj_scene_f scene;
-  tobj_load_config cfg = tobj_default_config();   // triangulate = true
+  tobj_load_config cfg = tobj_default_config();
   tobj_diag diag = {0};
 
   std::filesystem::path path = std::filesystem::path(SDL_GetBasePath()) / "utah_teapot.obj";
@@ -434,7 +393,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
       float v = scene.attrib.texcoords.ptr[2 * idx.texcoord_index + 1];
 
       vertices.push_back({x, y, z, u, v});
-      indices.push_back(idx.vertex_index);
+      indices.push_back(i);
     }
   }
 
@@ -442,6 +401,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
   tobj_diag_free(&diag, NULL);
 
   myAppState->vertexBuffer = CreateBuffer(myAppState, std::span(vertices), SDL_GPU_BUFFERUSAGE_VERTEX);
+  myAppState->numVertices = vertices.size();
   NULL_CHECK(myAppState->vertexBuffer, "Could not create vertex buffer");
   myAppState->indexBuffer = CreateBuffer(myAppState, std::span(indices), SDL_GPU_BUFFERUSAGE_INDEX);
   myAppState->numIndices = indices.size();
@@ -532,7 +492,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
 
     float t = SDL_GetTicks() / 1000.0f;
     glm::mat4 model = glm::rotate(glm::mat4(1.0f), t*0.9f, glm::vec3(0, 1, 0)) * glm::rotate(glm::mat4(1.0f), t*0.6f, glm::vec3(1, 0, 0));
-    glm::mat4 view = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -3.0f));
+    glm::mat4 view = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -10.0f));
     glm::mat4 projection = glm::perspective(SDL_PI_F / 3.0f, float(width)/float(height), 0.1f, 100.0f);
     glm::mat4 mvp = projection*view*model;
 

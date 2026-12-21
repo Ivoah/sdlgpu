@@ -27,8 +27,18 @@
     return SDL_APP_FAILURE; \
   }
 
+struct XYZ {
+  float x, y, z;
+};
+
+struct UV {
+  float u, v;
+};
+
 struct Vertex {
-  float x, y, z, u, v;
+  XYZ position;
+  XYZ normal;
+  UV uv;
 };
 
 struct MyAppState {
@@ -133,13 +143,19 @@ SDL_GPUGraphicsPipeline* CreatePipeline(MyAppState* myAppState) {
       .location = 0,
       .buffer_slot = 0,
       .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
-      .offset = offsetof(Vertex, x)
+      .offset = offsetof(Vertex, position)
     },
     SDL_GPUVertexAttribute {
       .location = 1,
       .buffer_slot = 0,
+      .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
+      .offset = offsetof(Vertex, normal)
+    },
+    SDL_GPUVertexAttribute {
+      .location = 2,
+      .buffer_slot = 0,
       .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,
-      .offset = offsetof(Vertex, u)
+      .offset = offsetof(Vertex, uv)
     }
   };
 
@@ -385,14 +401,12 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
     const tobj_mesh_f *mesh = &scene.shapes[s].mesh;
     for (size_t i = 0; i < mesh->num_indices; i++) {
       tobj_index idx = mesh->indices[i];
-      float x = scene.attrib.vertices.ptr[3 * idx.vertex_index + 0];
-      float y = scene.attrib.vertices.ptr[3 * idx.vertex_index + 1];
-      float z = scene.attrib.vertices.ptr[3 * idx.vertex_index + 2];
-
-      float u = scene.attrib.texcoords.ptr[2 * idx.texcoord_index + 0];
-      float v = scene.attrib.texcoords.ptr[2 * idx.texcoord_index + 1];
-
-      vertices.push_back({x, y, z, u, v});
+      
+      vertices.push_back({
+        .position = ((XYZ*)scene.attrib.vertices.ptr)[idx.vertex_index],
+        .normal = ((XYZ*)scene.attrib.normals.ptr)[idx.normal_index],
+        .uv = ((UV*)scene.attrib.texcoords.ptr)[idx.texcoord_index]
+      });
       indices.push_back(i);
     }
   }

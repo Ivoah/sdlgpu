@@ -9,7 +9,7 @@
 
 #include <string>
 #include <filesystem>
-#include <array>
+#include <vector>
 #include <span>
 
 #define TOBJ_ENABLE_FILE_IO

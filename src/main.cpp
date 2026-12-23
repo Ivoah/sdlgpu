@@ -60,6 +60,7 @@ struct MyAppState {
   Uint32 numVertices = 0;
   SDL_GPUBuffer* indexBuffer = nullptr;
   Uint32 numIndices = 0;
+  glm::vec2 rotation = {};
 };
 
 SDL_GPUShader* LoadShader(SDL_GPUDevice* device, const std::string& shaderFilename, Uint32 numUniforms, Uint32 numSamplers) {
@@ -602,6 +603,9 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
         myAppState->pipeline = CreatePipeline(myAppState, SDL_GPU_FILLMODE_LINE);
         break;
     }
+  case SDL_EVENT_MOUSE_WHEEL:
+    myAppState->rotation.x += event->wheel.x;
+    myAppState->rotation.y += event->wheel.y;
   default:
     // Continue running the application
     return SDL_APP_CONTINUE;
@@ -665,7 +669,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     SDL_BindGPUFragmentSamplers(renderPass, 0, &textureSamplerBinding, 1);
 
     float t = SDL_GetTicks() / 1000.0f;
-    glm::mat4 model = glm::rotate(glm::mat4(1.0f), t*0.9f, glm::vec3(0, 1, 0)) * glm::rotate(glm::mat4(1.0f), t*0.6f, glm::vec3(1, 0, 0));
+    glm::mat4 model = glm::rotate(glm::mat4(1.0f), -myAppState->rotation.y, glm::vec3(1, 0, 0)) * glm::rotate(glm::mat4(1.0f), myAppState->rotation.x, glm::vec3(0, 1, 0));
     glm::mat4 view = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -10.0f));
     glm::mat4 projection = glm::perspective(SDL_PI_F / 3.0f, float(width)/float(height), 0.1f, 100.0f);
     glm::mat4 mvp = projection*view*model;

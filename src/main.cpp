@@ -12,8 +12,8 @@
 #include <vector>
 #include <span>
 
-#define TOBJ_ENABLE_FILE_IO
 #include "tiny_obj_c.h"
+#include "tiny_gltf_v3.h"
 
 #define NULL_CHECK(pointer, message) \
   if ((pointer) == nullptr) { \
@@ -39,6 +39,12 @@ struct Vertex {
   XYZ position;
   XYZ normal;
   UV uv;
+};
+
+struct Model {
+  std::vector<Vertex> vertices;
+  std::vector<Uint32> indices;
+  std::vector<Uint8> texture;
 };
 
 struct MyAppState {
@@ -115,7 +121,7 @@ SDL_GPUShader* LoadShader(SDL_GPUDevice* device, const std::string& shaderFilena
   return shader;
 }
 
-SDL_GPUGraphicsPipeline* CreatePipeline(MyAppState* myAppState) {
+SDL_GPUGraphicsPipeline* CreatePipeline(MyAppState* myAppState, SDL_GPUFillMode fillMode) {
   SDL_GPUShader* vertexShader = LoadShader(myAppState->gpuDevice, "Vertex.vert", 1, 0);
   if (vertexShader == nullptr) {
     SDL_Log("Couldn't create vertex shader!");
@@ -176,8 +182,8 @@ SDL_GPUGraphicsPipeline* CreatePipeline(MyAppState* myAppState) {
     },
     .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
     .rasterizer_state = {
-      .fill_mode = SDL_GPU_FILLMODE_FILL,
-      .cull_mode = SDL_GPU_CULLMODE_BACK,
+      .fill_mode = fillMode,
+      .cull_mode = SDL_GPU_CULLMODE_NONE,
       .front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE
     },
     .depth_stencil_state = {
@@ -261,9 +267,8 @@ template <typename T> SDL_GPUBuffer* CreateBuffer(MyAppState* myAppState, std::s
   return buffer;
 }
 
-SDL_GPUTexture* LoadTexture(MyAppState* myAppState, std::string path) {
-  path = SDL_GetBasePath() + path;
-  SDL_Surface* raw = SDL_LoadPNG(path.c_str());
+SDL_GPUTexture* LoadTexture(MyAppState* myAppState, SDL_IOStream* io) {
+  SDL_Surface* raw = SDL_LoadSurface_IO(io, false);
   if (raw == nullptr) return nullptr;
   SDL_Surface* rgba = SDL_ConvertSurface(raw, SDL_PIXELFORMAT_RGBA32);
   SDL_DestroySurface(raw);
@@ -281,15 +286,15 @@ SDL_GPUTexture* LoadTexture(MyAppState* myAppState, std::string path) {
     .num_levels = static_cast<Uint32>(SDL_MostSignificantBitIndex32(SDL_max(w, h)) + 1)
   };
   SDL_GPUTexture* texture = SDL_CreateGPUTexture(myAppState->gpuDevice, &textureCreateInfo);
-  Uint32 bytes = w * h * 4;
+  Uint32 textureSize = w * h * 4;
   SDL_GPUTransferBufferCreateInfo transferBufferCreateInfo = {
     .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
-    .size = bytes
+    .size = textureSize
   };
   SDL_GPUTransferBuffer* transferBuffer = SDL_CreateGPUTransferBuffer(myAppState->gpuDevice, &transferBufferCreateInfo);
 
   void* transferBufferMapped = SDL_MapGPUTransferBuffer(myAppState->gpuDevice, transferBuffer, false);
-  SDL_memcpy(transferBufferMapped, rgba->pixels, bytes);
+  SDL_memcpy(transferBufferMapped, rgba->pixels, textureSize);
   SDL_UnmapGPUTransferBuffer(myAppState->gpuDevice, transferBuffer);
   SDL_DestroySurface(rgba);
 
@@ -360,6 +365,176 @@ bool ResizeDepthTexture(MyAppState* myAppState, Uint32 width, Uint32 height) {
   return true;
 }
 
+int tg3_get_attr(tg3_primitive &primitive, const char* name) {
+  for (int i = 0; i < primitive.attributes_count; i++) {
+    tg3_str_int_pair attr = primitive.attributes[i];
+    if (tg3_str_equals_cstr(attr.key, name)) return attr.value;
+  }
+
+  return -1;
+}
+
+Model* LoadOBJ(std::filesystem::path path, float scale) {
+  tobj_scene_f scene;
+  tobj_load_config cfg = tobj_default_config();
+  tobj_diag diag = {0};
+
+  size_t fileSize;
+  const Uint8* bytes = static_cast<Uint8*>(SDL_LoadFile(path.c_str(), &fileSize));
+  if (bytes == nullptr) return nullptr;
+
+  if (tobj_load_obj_from_memory_f(&scene, bytes, fileSize, &cfg, &diag) != TOBJ_OK) {
+    if (diag.err) fprintf(stderr, "%s\n", diag.err);
+    return nullptr;
+  }
+
+  std::vector<Vertex> vertices;
+  std::vector<Uint32> indices;
+
+  for (size_t s = 0; s < scene.num_shapes; s++) {
+    const tobj_mesh_f *mesh = &scene.shapes[s].mesh;
+    for (size_t i = 0; i < mesh->num_indices; i++) {
+      tobj_index idx = mesh->indices[i];
+      
+      XYZ position = ((XYZ*)scene.attrib.vertices.ptr)[idx.vertex_index];
+
+      vertices.push_back({
+        .position = {position.x * scale, position.y * scale, position.z * scale},
+        .normal = ((XYZ*)scene.attrib.normals.ptr)[idx.normal_index],
+        .uv = ((UV*)scene.attrib.texcoords.ptr)[idx.texcoord_index]
+      });
+      indices.push_back(i);
+    }
+  }
+
+  return new Model {
+    .vertices = vertices,
+    .indices = indices
+  };
+}
+
+Model* LoadGLB(std::filesystem::path path, float scale) {
+  tinygltf3::Model modelContainer;
+  tinygltf3::ErrorStack errors;
+
+  size_t fileSize;
+  const Uint8* bytes = static_cast<Uint8*>(SDL_LoadFile(path.c_str(), &fileSize));
+  if (bytes == nullptr) {
+    SDL_Log("Couldn't load GLB file from disk: %s", SDL_GetError());
+    return nullptr;
+  }
+
+  tg3_error_code err = tinygltf3::parse(modelContainer, errors, bytes, fileSize);
+  if (err != TG3_OK) {
+    for (uint32_t i = 0; i < errors.count(); i++) {
+      SDL_Log("[%d] %s\n", (int)errors.entry(i)->severity, errors.entry(i)->message ? errors.entry(i)->message : "(null)");
+    }
+    return nullptr;
+  }
+
+  // Process all meshes in the model
+  std::vector<Vertex> vertices;
+  std::vector<Uint32> indices;
+
+  tg3_model* model = modelContainer.get();
+  for (int iMesh = 0; iMesh < model->meshes_count; iMesh++) {
+    tg3_mesh mesh = model->meshes[iMesh];
+    for (int iPrimitive = 0; iPrimitive < mesh.primitives_count; iPrimitive++) {
+      tg3_primitive primitive = mesh.primitives[iPrimitive];
+
+      // Get indices
+      const tg3_accessor    &indexAccessor   = model->accessors[primitive.indices];
+      const tg3_buffer_view &indexBufferView = model->buffer_views[indexAccessor.buffer_view];
+      const tg3_buffer      &indexBuffer     = model->buffers[indexBufferView.buffer];
+
+      // Get vertex positions
+      const tg3_accessor    &posAccessor   = model->accessors[tg3_get_attr(primitive, "POSITION")];
+      const tg3_buffer_view &posBufferView = model->buffer_views[posAccessor.buffer_view];
+      const tg3_buffer      &posBuffer     = model->buffers[posBufferView.buffer];
+
+      // Get normals
+      const tg3_accessor    &normalAccessor   = model->accessors[tg3_get_attr(primitive, "NORMAL")];
+      const tg3_buffer_view &normalBufferView = model->buffer_views[normalAccessor.buffer_view];
+      const tg3_buffer      &normalBuffer     = model->buffers[normalBufferView.buffer];
+
+      // Get texture coordinates if available
+      bool                  hasTexCoords       = tg3_get_attr(primitive, "TEXCOORD_0") != -1;
+      const tg3_accessor    *texCoordAccessor   = nullptr;
+      const tg3_buffer_view *texCoordBufferView = nullptr;
+      const tg3_buffer      *texCoordBuffer     = nullptr;
+
+      if (hasTexCoords) {
+        texCoordAccessor   = &model->accessors[tg3_get_attr(primitive, "TEXCOORD_0")];
+        texCoordBufferView = &model->buffer_views[texCoordAccessor->buffer_view];
+        texCoordBuffer     = &model->buffers[texCoordBufferView->buffer];
+      }
+
+      uint32_t baseVertex = static_cast<uint32_t>(vertices.size());
+
+      for (size_t i = 0; i < posAccessor.count; i++) {
+        Vertex vertex = {};
+
+        const float* pos = reinterpret_cast<const float*>(&posBuffer.data.data[posBufferView.byte_offset + posAccessor.byte_offset + i * 12]);
+        vertex.position = {pos[0]*scale, pos[1]*scale, pos[2]*scale};
+
+        if (hasTexCoords) {
+          const float* texCoord = reinterpret_cast<const float*>(&texCoordBuffer->data.data[texCoordBufferView->byte_offset + texCoordAccessor->byte_offset + i * 8]);
+          vertex.uv = {texCoord[0], texCoord[1]};
+        }
+
+        const float* norm = reinterpret_cast<const float*>(&normalBuffer.data.data[normalBufferView.byte_offset + normalAccessor.byte_offset + i * 12]);
+        vertex.normal = {norm[0], norm[1], norm[2]};
+
+        vertices.push_back(vertex);
+      }
+
+      const unsigned char *indexData   = &indexBuffer.data.data[indexBufferView.byte_offset + indexAccessor.byte_offset];
+      size_t               indexCount  = indexAccessor.count;
+      size_t               indexStride = 0;
+
+      // Determine index stride based on component type
+      if (indexAccessor.component_type == TG3_COMPONENT_TYPE_UNSIGNED_SHORT) {
+        indexStride = sizeof(uint16_t);
+      } else if (indexAccessor.component_type == TG3_COMPONENT_TYPE_UNSIGNED_INT) {
+        indexStride = sizeof(uint32_t);
+      } else if (indexAccessor.component_type == TG3_COMPONENT_TYPE_UNSIGNED_BYTE) {
+        indexStride = sizeof(uint8_t);
+      } else {
+        throw std::runtime_error("Unsupported index component type");
+      }
+
+      indices.reserve(indices.size() + indexCount);
+
+      for (size_t i = 0; i < indexCount; i++) {
+      uint32_t index = 0;
+
+      if (indexAccessor.component_type == TG3_COMPONENT_TYPE_UNSIGNED_SHORT)  {
+        index = *reinterpret_cast<const uint16_t *>(indexData + i * indexStride);
+      } else if (indexAccessor.component_type == TG3_COMPONENT_TYPE_UNSIGNED_INT) {
+        index = *reinterpret_cast<const uint32_t *>(indexData + i * indexStride);
+      } else if (indexAccessor.component_type == TG3_COMPONENT_TYPE_UNSIGNED_BYTE) {
+        index = *reinterpret_cast<const uint8_t *>(indexData + i * indexStride);
+      }
+
+      indices.push_back(baseVertex + index);
+      }
+    }
+  }
+
+  const tg3_buffer_view* imageBufferView = &model->buffer_views[model->images[model->textures[model->materials[0].pbr_metallic_roughness.base_color_texture.index].source].buffer_view];
+  tg3_buffer imageBuffer = model->buffers[imageBufferView->buffer];
+  std::vector<Uint8> texture;
+  for (int i = 0; i < imageBufferView->byte_length; i++) {
+    texture.push_back(imageBuffer.data.data[imageBufferView->byte_offset + i]);
+  }
+
+  return new Model {
+    .vertices = vertices,
+    .indices = indices,
+    .texture = texture
+  };
+}
+
 // This function runs once at startup
 SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
   MyAppState* myAppState = new MyAppState();
@@ -377,54 +552,31 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
     "Couldn't claim window for GPU device"
   );
 
-  myAppState->pipeline = CreatePipeline(myAppState);
+  myAppState->pipeline = CreatePipeline(myAppState, SDL_GPU_FILLMODE_FILL);
   NULL_CHECK(myAppState->pipeline, "Couldn't create graphics pipeline");
 
-  tobj_scene_f scene;
-  tobj_load_config cfg = tobj_default_config();
-  tobj_diag diag = {0};
+  Model* model = LoadGLB(std::filesystem::path(SDL_GetBasePath()) / "Corset.glb", 100);
+  // Model* model = LoadOBJ(std::filesystem::path(SDL_GetBasePath()) / "utah_teapot.obj", 1);
 
-  std::filesystem::path path = std::filesystem::path(SDL_GetBasePath()) / "utah_teapot.obj";
-  size_t fileSize;
-  const Uint8* bytes = static_cast<Uint8*>(SDL_LoadFile(path.c_str(), &fileSize));
-  NULL_CHECK(bytes, "Couldn't load OBJ file from disk");
-
-  if (tobj_load_obj_from_memory_f(&scene, bytes, fileSize, &cfg, &diag) != TOBJ_OK) {
-    if (diag.err) fprintf(stderr, "%s\n", diag.err);
-    return SDL_APP_FAILURE;
-  }
-
-  std::vector<Vertex> vertices;
-  std::vector<Uint32> indices;
-
-  for (size_t s = 0; s < scene.num_shapes; s++) {
-    const tobj_mesh_f *mesh = &scene.shapes[s].mesh;
-    for (size_t i = 0; i < mesh->num_indices; i++) {
-      tobj_index idx = mesh->indices[i];
-      
-      vertices.push_back({
-        .position = ((XYZ*)scene.attrib.vertices.ptr)[idx.vertex_index],
-        .normal = ((XYZ*)scene.attrib.normals.ptr)[idx.normal_index],
-        .uv = ((UV*)scene.attrib.texcoords.ptr)[idx.texcoord_index]
-      });
-      indices.push_back(i);
-    }
-  }
-
-  tobj_scene_free_f(&scene);
-  tobj_diag_free(&diag, NULL);
-
-  myAppState->vertexBuffer = CreateBuffer(myAppState, std::span(vertices), SDL_GPU_BUFFERUSAGE_VERTEX);
-  myAppState->numVertices = vertices.size();
+  myAppState->vertexBuffer = CreateBuffer(myAppState, std::span(model->vertices), SDL_GPU_BUFFERUSAGE_VERTEX);
+  myAppState->numVertices = model->vertices.size();
   NULL_CHECK(myAppState->vertexBuffer, "Could not create vertex buffer");
-  myAppState->indexBuffer = CreateBuffer(myAppState, std::span(indices), SDL_GPU_BUFFERUSAGE_INDEX);
-  myAppState->numIndices = indices.size();
+  myAppState->indexBuffer = CreateBuffer(myAppState, std::span(model->indices), SDL_GPU_BUFFERUSAGE_INDEX);
+  myAppState->numIndices = model->indices.size();
   NULL_CHECK(myAppState->vertexBuffer, "Could not create index buffer");
 
-  myAppState->texture = LoadTexture(myAppState, "cube.png");
+  SDL_IOStream* io;
+  if (model->texture.size() > 0) {
+    io = SDL_IOFromMem(model->texture.data(), model->texture.size());
+  } else {
+    io = SDL_IOFromFile("missing.png", "r");
+  }
+  myAppState->texture = LoadTexture(myAppState, io);
   NULL_CHECK(myAppState->texture, "Could not load texture");
   myAppState->sampler = CreateSampler(myAppState);
   NULL_CHECK(myAppState->sampler, "Could not create sampler");
+  
+  delete model;
 
   return SDL_APP_CONTINUE;
 }
@@ -441,6 +593,14 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
     switch (event->key.key) {
       case SDLK_ESCAPE:
         return SDL_APP_SUCCESS;
+      case SDLK_1:
+        SDL_ReleaseGPUGraphicsPipeline(myAppState->gpuDevice, myAppState->pipeline);
+        myAppState->pipeline = CreatePipeline(myAppState, SDL_GPU_FILLMODE_FILL);
+        break;
+      case SDLK_2:
+        SDL_ReleaseGPUGraphicsPipeline(myAppState->gpuDevice, myAppState->pipeline);
+        myAppState->pipeline = CreatePipeline(myAppState, SDL_GPU_FILLMODE_LINE);
+        break;
     }
   default:
     // Continue running the application

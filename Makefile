@@ -8,15 +8,16 @@ EXE := sdlgpu
 
 LIBS := sdl3 glm
 
-COMMON_CLFAGS += -MP -MMD -Itinyobjloader/src
+COMMON_CLFAGS += -MP -MMD -Itinyobjloader/src -Itinygltf/
 
-CFLAGS += $(COMMON_CLFAGS) $(shell pkg-config --cflags $(LIBS)) -g -fsanitize=address -fno-omit-frame-pointer
-CPPFLAGS += $(COMMON_CLFAGS) $(shell pkg-config --cflags $(LIBS)) -g -fsanitize=address -fno-omit-frame-pointer -std=c++23
-LDFLAGS += $(shell pkg-config --libs $(LIBS)) -g -fsanitize=address -fno-omit-frame-pointer
+CFLAGS += $(COMMON_CLFAGS) $(shell PKG_CONFIG_PATH=/usr/local/lib/pkgconfig pkg-config --cflags $(LIBS)) -g -fsanitize=address -fno-omit-frame-pointer
+CPPFLAGS += $(COMMON_CLFAGS) $(shell PKG_CONFIG_PATH=/usr/local/lib/pkgconfig pkg-config --cflags $(LIBS)) -g -fsanitize=address -fno-omit-frame-pointer -std=c++23
+LDFLAGS += $(shell PKG_CONFIG_PATH=/usr/local/lib/pkgconfig pkg-config --libs $(LIBS)) -g -fsanitize=address -fno-omit-frame-pointer
 
 C_SOURCES := $(wildcard src/*.c) \
 	tinyobjloader/src/tiny_obj_c.c \
-	tinyobjloader/src/tobj_tess.c
+	tinyobjloader/src/tobj_tess.c \
+	tinygltf/tiny_gltf_v3.c
 CPP_SOURCES := $(wildcard src/*.cpp)
 SHADER_SOURCES := $(wildcard shaders/*.hlsl)
 

@@ -586,6 +586,8 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
 SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
   MyAppState* myAppState = static_cast<MyAppState*>(appstate);
 
+  static bool dragging = false;
+
   switch (event->type) {
   case SDL_EVENT_QUIT:
     // Quit the application with a success state
@@ -603,13 +605,27 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
         myAppState->pipeline = CreatePipeline(myAppState, SDL_GPU_FILLMODE_LINE);
         break;
     }
+    break;
+  case SDL_EVENT_MOUSE_BUTTON_DOWN:
+  case SDL_EVENT_MOUSE_BUTTON_UP:
+    if (event->button.button == 1) dragging = event->button.down;
+    break;
+  case SDL_EVENT_MOUSE_MOTION:
+    if (dragging) {
+      myAppState->rotation.x += event->motion.xrel/50.0;
+      myAppState->rotation.y += event->motion.yrel/50.0;
+    }
+    break;
   case SDL_EVENT_MOUSE_WHEEL:
-    myAppState->rotation.x += event->wheel.x;
-    myAppState->rotation.y += event->wheel.y;
+    myAppState->rotation.x += event->wheel.x/5.0;
+    myAppState->rotation.y -= event->wheel.y/5.0;
+    break;
   default:
     // Continue running the application
     return SDL_APP_CONTINUE;
   }
+
+  return SDL_APP_CONTINUE;
 }
 
 // This function runs once per frame, and is the heart of the application
@@ -669,7 +685,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     SDL_BindGPUFragmentSamplers(renderPass, 0, &textureSamplerBinding, 1);
 
     float t = SDL_GetTicks() / 1000.0f;
-    glm::mat4 model = glm::rotate(glm::mat4(1.0f), -myAppState->rotation.y, glm::vec3(1, 0, 0)) * glm::rotate(glm::mat4(1.0f), myAppState->rotation.x, glm::vec3(0, 1, 0));
+    glm::mat4 model = glm::rotate(glm::mat4(1.0f), myAppState->rotation.y, glm::vec3(1, 0, 0)) * glm::rotate(glm::mat4(1.0f), myAppState->rotation.x, glm::vec3(0, 1, 0));
     glm::mat4 view = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -10.0f));
     glm::mat4 projection = glm::perspective(SDL_PI_F / 3.0f, float(width)/float(height), 0.1f, 100.0f);
     glm::mat4 mvp = projection*view*model;
